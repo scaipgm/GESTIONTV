@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row g-4">
+    <div class="col-md-4">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white">
+                <h5 class="mb-0">Crear Nuevo Usuario</h5>
+            </div>
+            <div class="card-body">
+                <form method="POST">
+                    <input type="hidden" name="accion" value="crear">
+                    <div class="mb-2">
+                        <label class="form-label">Nombre Completo</label>
+                        <input type="text" name="nombre" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">DNI (Usuario de acceso)</label>
+                        <input type="text" name="dni" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Contraseña Inicial</label>
+                        <input type="text" name="password" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Rol en el Sistema</label>
+                        <select name="rol" class="form-select">
+                            <option value="vendedor">Vendedor (Solo carga y ve sus ventas)</option>
+                            <option value="admin">Administrador (Control total)</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100 fw-bold">Crear Cuenta</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-8">
+        <div class="card shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">Equipo y Permisos Activos</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Nombre</th>
+                            <th>DNI</th>
+                            <th>Rol</th>
+                            <th>Estado</th>
+                            <th>Nueva Clave (Opcional)</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for u in usuarios %}
+                        <tr>
+                            <form method="POST">
+                                <input type="hidden" name="accion" value="editar">
+                                <input type="hidden" name="user_id" value="{{ u.id }}">
+                                <td><strong>{{ u.nombre }}</strong></td>
+                                <td>{{ u.dni }}</td>
+                                <td>
+                                    <select name="rol" class="form-select form-select-sm">
+                                        <option value="vendedor" {% if u.rol == 'vendedor' %}selected{% endif %}>Vendedor</option>
+                                        <option value="admin" {% if u.rol == 'admin' %}selected{% endif %}>Administrador</option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="activo" class="form-select form-select-sm">
+                                        <option value="1" {% if u.activo %}selected{% endif %}>Activo</option>
+                                        <option value="0" {% if not u.activo %}selected{% endif %}>Bloqueado</option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="text" name="nueva_password" class="form-control form-control-sm" placeholder="Dejar vacío para no cambiar">
+                                </td>
+                                <td>
+                                    <button type="submit" class="btn btn-dark btn-sm">Guardar</button>
+                                </td>
+                            </form>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
