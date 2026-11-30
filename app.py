@@ -1,0 +1,274 @@
+import os
+from datetime import datetime
+from flask import Flask, render_template, request, redirect, url_for, flash
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
+from werkzeug.security import generate_password_hash, check_password_hash
+
+app = Flask(__name__)
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'clave-secreta-directv-2026-cambiar')
+
+# Si existe DATABASE_URL en la nube (Render/Supabase), usa PostgreSQL; si no, SQLite local
+database_url = os.environ.get('DATABASE_URL', 'sqlite:///directv_ventas.db')
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql://", 1)
+app.config['SQLALCHEMY_DATABASE_URI'] = database_url
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
+login_manager = LoginManager(app)
+login_manager.login_view = 'login'
+
+# Matriz Tarifaria Oficial Noviembre 2026 (Sin SuperLite ni Oro Plus HD+)
+TARIFARIO = {
+    "Todo País menos Patagonia": {
+        "Oro HD + Disney + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$34.900", "detalle": "70% dto x 12 meses (Regular $128.750) | UFF Deco: $0 (2x1)"},
+            "Tarjeta de Débito": {"precio": "$55.900", "detalle": "55% dto x 12 meses (Regular $128.750) | UFF Deco: $16.500"}
+        },
+        "Flex 1 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$44.900", "detalle": "24% dto x 8 meses (Regular $59.110) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$49.900", "detalle": "15% dto x 6 meses (Regular $59.110) | UFF Deco: $16.500"}
+        },
+        "Flex 2 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$55.900", "detalle": "30% dto x 8 meses (Regular $82.960) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$62.900", "detalle": "24% dto x 6 meses (Regular $82.960) | UFF Deco: $16.500"}
+        }
+    },
+    "Patagonia": {
+        "Oro HD + Disney + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$40.624", "detalle": "70% dto x 12 meses (Regular $149.865) | UFF Deco: $0 (2x1)"},
+            "Tarjeta de Débito": {"precio": "$65.068", "detalle": "55% dto x 12 meses (Regular $149.865) | UFF Deco: $16.500"}
+        },
+        "Flex 1 + Dsports + Amazon": {
+            "precio": "$51.370",
+            "Tarjeta de Crédito": {"precio": "$51.370", "detalle": "24% dto x 8 meses (Regular $67.628) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$57.091", "detalle": "15% dto x 6 meses (Regular $67.628) | UFF Deco: $16.500"}
+        },
+        "Flex 2 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$63.868", "detalle": "30% dto x 8 meses (Regular $94.785) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$71.866", "detalle": "24% dto x 6 meses (Regular $94.785) | UFF Deco: $16.500"}
+        }
+    },
+    "Tierra del Fuego": {
+        "Oro HD + Disney + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$33.573", "detalle": "70% dto x 12 meses (Regular $123.855) | UFF Deco: $0 (2x1)"},
+            "Tarjeta de Débito": {"precio": "$53.775", "detalle": "55% dto x 12 meses (Regular $123.855) | UFF Deco: $16.500"}
+        },
+        "Flex 1 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$42.455", "detalle": "24% dto x 8 meses (Regular $55.891) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$47.182", "detalle": "15% dto x 6 meses (Regular $55.891) | UFF Deco: $16.500"}
+        },
+        "Flex 2 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$52.783", "detalle": "30% dto x 8 meses (Regular $78.335) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$59.393", "detalle": "24% dto x 6 meses (Regular $78.335) | UFF Deco: $16.500"}
+        }
+    }
+}
+
+ESTADOS_VENTA = ["Pendiente", "En curso", "Aprobada / Instalada", "Cancelada"]
+
+class Usuario(UserMixin, db.Model):
+    __tablename__ = 'usuarios'
+    id = db.Column(db.Integer, primary_key=True)
+    dni = db.Column(db.String(20), unique=True, nullable=False)
+    nombre = db.Column(db.String(100), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    rol = db.Column(db.String(20), nullable=False, default='vendedor')  # 'admin' o 'vendedor'
+    activo = db.Column(db.Boolean, default=True)
+    ventas = db.relationship('Venta', backref='vendedor', lazy=True)
+
+class Venta(db.Model):
+    __tablename__ = 'ventas'
+    id = db.Column(db.Integer, primary_key=True)
+    vendedor_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now)
+    fecha_actualizacion = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
+    
+    # Datos del Cliente
+    cliente_nombre = db.Column(db.String(120), nullable=False)
+    cliente_dni = db.Column(db.String(20), nullable=False)
+    telefono = db.Column(db.String(40), nullable=False)
+    email = db.Column(db.String(120), nullable=False)
+    direccion = db.Column(db.String(200), nullable=True)
+    
+    # Datos Comerciales
+    zona = db.Column(db.String(50), nullable=False)
+    plan = db.Column(db.String(80), nullable=False)
+    metodo_pago = db.Column(db.String(50), nullable=False)
+    monto_promo = db.Column(db.String(150), nullable=False)
+    decos_extra = db.Column(db.Integer, default=0)
+    
+    # Seguimiento Admin
+    estado = db.Column(db.String(40), default='Pendiente', nullable=False)
+    motivo = db.Column(db.Text, default='Aguardando revisión de administración')
+
+@login_manager.user_loader
+def load_user(user_id):
+    return db.session.get(Usuario, int(user_id))
+
+# Crear tablas y usuario admin inicial si no existe
+with app.app_context():
+    db.create_all()
+    if not Usuario.query.filter_by(dni='12345678').first():
+        admin_inicial = Usuario(
+            dni='12345678',
+            nombre='Administrador Principal',
+            password_hash=generate_password_hash('admin123'),
+            rol='admin',
+            activo=True
+        )
+        db.session.add(admin_inicial)
+        db.session.commit()
+
+@app.route('/', methods=['GET', 'POST'])
+def login():
+    if current_user.is_authenticated:
+        return redirect(url_for('panel_admin' if current_user.rol == 'admin' else 'panel_vendedor'))
+    
+    if request.method == 'POST':
+        dni = request.form.get('dni', '').strip()
+        password = request.form.get('password', '')
+        user = Usuario.query.filter_by(dni=dni).first()
+        
+        if user and check_password_hash(user.password_hash, password):
+            if not user.activo:
+                flash('Tu cuenta está desactivada. Contactá a administración.', 'danger')
+                return redirect(url_for('login'))
+            login_user(user)
+            return redirect(url_for('panel_admin' if user.rol == 'admin' else 'panel_vendedor'))
+        else:
+            flash('DNI o contraseña incorrectos.', 'danger')
+            
+    return render_template('login.html')
+
+@app.route('/logout')
+@login_required
+def logout():
+    logout_user()
+    return redirect(url_for('login'))
+
+# ================= RUTAS VENDEDOR =================
+@app.route('/vendedor', methods=['GET', 'POST'])
+@login_required
+def panel_vendedor():
+    if current_user.rol != 'vendedor':
+        return redirect(url_for('panel_admin'))
+        
+    if request.method == 'POST':
+        zona = request.form.get('zona')
+        plan = request.form.get('plan')
+        metodo_pago = request.form.get('metodo_pago')
+        
+        info_tarifa = TARIFARIO.get(zona, {}).get(plan, {}).get(metodo_pago, {})
+        monto_promo = f"{info_tarifa.get('precio', '')} - {info_tarifa.get('detalle', '')}"
+        
+        nueva_venta = Venta(
+            vendedor_id=current_user.id,
+            cliente_nombre=request.form.get('cliente_nombre').strip(),
+            cliente_dni=request.form.get('cliente_dni').strip(),
+            telefono=request.form.get('telefono').strip(),
+            email=request.form.get('email').strip(),
+            direccion=request.form.get('direccion', '').strip(),
+            zona=zona,
+            plan=plan,
+            metodo_pago=metodo_pago,
+            monto_promo=monto_promo,
+            decos_extra=int(request.form.get('decos_extra', 0)),
+            estado='Pendiente',
+            motivo='Cargada por el vendedor. Pendiente de validación.'
+        )
+        db.session.add(nueva_venta)
+        db.session.commit()
+        flash('Venta registrada correctamente. Ya podés seguir su estado abajo.', 'success')
+        return redirect(url_for('panel_vendedor'))
+        
+    mis_ventas = Venta.query.filter_by(vendedor_id=current_user.id).order_by(Venta.fecha_creacion.desc()).all()
+    return render_template('vendedor.html', ventas=mis_ventas, tarifario=TARIFARIO)
+
+# ================= RUTAS ADMINISTRADOR =================
+@app.route('/admin')
+@login_required
+def panel_admin():
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
+        
+    filtro_estado = request.args.get('estado', '')
+    filtro_vendedor = request.args.get('vendedor_id', '')
+    
+    query = Venta.query
+    if filtro_estado:
+        query = query.filter_by(estado=filtro_estado)
+    if filtro_vendedor:
+        query = query.filter_by(vendedor_id=int(filtro_vendedor))
+        
+    ventas = query.order_by(Venta.fecha_creacion.desc()).all()
+    vendedores = Usuario.query.filter_by(rol='vendedor').all()
+    
+    return render_template(
+        'admin.html',
+        ventas=ventas,
+        vendedores=vendedores,
+        estados=ESTADOS_VENTA,
+        filtro_estado=filtro_estado,
+        filtro_vendedor=filtro_vendedor
+    )
+
+@app.route('/admin/venta/<int:venta_id>/actualizar', methods=['POST'])
+@login_required
+def actualizar_venta(venta_id):
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
+        
+    venta = db.session.get(Venta, venta_id)
+    if venta:
+        venta.estado = request.form.get('estado')
+        venta.motivo = request.form.get('motivo', '').strip()
+        db.session.commit()
+        flash(f'Venta #{venta.id} ({venta.cliente_nombre}) actualizada a "{venta.estado}".', 'success')
+    return redirect(url_for('panel_admin'))
+
+@app.route('/admin/usuarios', methods=['GET', 'POST'])
+@login_required
+def gestionar_usuarios():
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
+        
+    if request.method == 'POST':
+        accion = request.form.get('accion')
+        
+        if accion == 'crear':
+            dni = request.form.get('dni').strip()
+            if Usuario.query.filter_by(dni=dni).first():
+                flash('Ya existe un usuario con ese DNI.', 'danger')
+            else:
+                nuevo = Usuario(
+                    dni=dni,
+                    nombre=request.form.get('nombre').strip(),
+                    password_hash=generate_password_hash(request.form.get('password')),
+                    rol=request.form.get('rol'),
+                    activo=True
+                )
+                db.session.add(nuevo)
+                db.session.commit()
+                flash(f'Usuario {nuevo.nombre} ({nuevo.rol}) creado.', 'success')
+                
+        elif accion == 'editar':
+            user_id = int(request.form.get('user_id'))
+            usuario = db.session.get(Usuario, user_id)
+            if usuario:
+                usuario.rol = request.form.get('rol')
+                usuario.activo = (request.form.get('activo') == '1')
+                nueva_pass = request.form.get('nueva_password', '').strip()
+                if nueva_pass:
+                    usuario.password_hash = generate_password_hash(nueva_pass)
+                db.session.commit()
+                flash(f'Permisos/datos de {usuario.nombre} actualizados.', 'success')
+                
+        return redirect(url_for('gestionar_usuarios'))
+        
+    usuarios = Usuario.query.order_by(Usuario.rol, Usuario.nombre).all()
+    return render_template('usuarios.html', usuarios=usuarios)
+
+if __name__ == '__main__':
+    app.run(debug=True)
