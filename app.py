@@ -6,6 +6,7 @@ from flask import Flask, render_template, request, redirect, url_for, flash
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import text
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'clave-secreta-directv-2026-cambiar')
@@ -174,8 +175,23 @@ def load_user(user_id):
     return db.session.get(Usuario, int(user_id))
 
 
+def asegurar_columnas_ventas():
+    if db.engine.dialect.name == 'postgresql':
+        sentencias = [
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS portin_usuario_id INTEGER REFERENCES usuarios(id)",
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS vendedor_portin_nombre VARCHAR(120) NOT NULL DEFAULT ''",
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS turno VARCHAR(20) NOT NULL DEFAULT 'Mañana'",
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS decos_extra INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS costo_decos_detalle VARCHAR(220) NOT NULL DEFAULT ''"
+        ]
+        for sql in sentencias:
+            db.session.execute(text(sql))
+        db.session.commit()
+
+
 with app.app_context():
     db.create_all()
+    asegurar_columnas_ventas()
     if not Usuario.query.filter_by(dni='12345678').first():
         admin_inicial = Usuario(
             dni='12345678',
