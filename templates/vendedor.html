@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row g-4">
+    <!-- Formulario de Carga -->
+    <div class="col-lg-5">
+        <div class="card shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">Nueva Carga de Venta</h5>
+            </div>
+            <div class="card-body">
+                <form method="POST">
+                    <h6 class="text-muted border-bottom pb-1">1. Datos del Cliente</h6>
+                    <div class="mb-2">
+                        <label class="form-label">Nombre y Apellido</label>
+                        <input type="text" name="cliente_nombre" class="form-control" required>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label">DNI Cliente</label>
+                            <input type="text" name="cliente_dni" class="form-control" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Teléfono / WhatsApp</label>
+                            <input type="text" name="telefono" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Correo Electrónico</label>
+                        <input type="email" name="email" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Dirección / Localidad / Provincia</label>
+                        <input type="text" name="direccion" class="form-control" required>
+                    </div>
+
+                    <h6 class="text-muted border-bottom pb-1">2. Condiciones Comerciales</h6>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Zona Geográfica</label>
+                        <select name="zona" id="zona" class="form-select" onchange="actualizarPrecio()" required>
+                            <option value="Todo País menos Patagonia">Todo País menos Patagonia</option>
+                            <option value="Patagonia">Patagonia</option>
+                            <option value="Tierra del Fuego">Tierra del Fuego</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Plan Contratado</label>
+                        <select name="plan" id="plan" class="form-select" onchange="actualizarPrecio()" required>
+                            <option value="Oro HD + Disney + Amazon">Oro HD + Disney + Amazon</option>
+                            <option value="Flex 1 + Dsports + Amazon">Flex 1 + Dsports + Amazon</option>
+                            <option value="Flex 2 + Dsports + Amazon">Flex 2 + Dsports + Amazon</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-8">
+                            <label class="form-label fw-bold">Método de Pago</label>
+                            <select name="metodo_pago" id="metodo_pago" class="form-select" onchange="actualizarPrecio()" required>
+                                <option value="Tarjeta de Crédito">Tarjeta de Crédito (Débito Automático)</option>
+                                <option value="Tarjeta de Débito">Tarjeta de Débito (WC/TD)</option>
+                            </select>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label">Decos Extra</label>
+                            <select name="decos_extra" class="form-select">
+                                <option value="0">0 (Solo principal)</option>
+                                <option value="1">+1 Deco</option>
+                                <option value="2">+2 Decos</option>
+                                <option value="3">+3 Decos</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info py-2 mb-3">
+                        <small class="d-block fw-bold">Tarifa Aplicada (Noviembre 2026):</small>
+                        <span id="visor_precio" class="fw-bold text-dark"></span>
+                    </div>
+
+                    <button type="submit" class="btn btn-success w-100 fw-bold">Registrar Venta</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Seguimiento de Mis Ventas -->
+    <div class="col-lg-7">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Mis Ventas Cargadas ({{ ventas|length }})</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Cliente</th>
+                            <th>Plan y Pago</th>
+                            <th>Estado</th>
+                            <th>Observación / Motivo</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for v in ventas %}
+                        <tr>
+                            <td><small>{{ v.fecha_creacion.strftime('%d/%m %H:%M') }}</small></td>
+                            <td>
+                                <strong>{{ v.cliente_nombre }}</strong><br>
+                                <small class="text-muted">DNI: {{ v.cliente_dni }} | {{ v.telefono }}</small>
+                            </td>
+                            <td>
+                                <small class="fw-bold">{{ v.plan }}</small><br>
+                                <span class="badge bg-secondary">{{ v.zona }}</span>
+                                <span class="badge bg-outline-dark text-dark border">{{ v.metodo_pago }}</span>
+                            </td>
+                            <td><span class="badge badge-{{ v.estado }}">{{ v.estado }}</span></td>
+                            <td><small class="text-muted">{{ v.motivo }}</small></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="text-center py-4 text-muted">Todavía no cargaste ninguna venta.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const tarifario = {{ tarifario | tojson }};
+    function actualizarPrecio() {
+        const z = document.getElementById('zona').value;
+        const p = document.getElementById('plan').value;
+        const m = document.getElementById('metodo_pago').value;
+        const info = tarifario[z][p][m];
+        document.getElementById('visor_precio').innerText = `${info.precio} — ${info.detalle}`;
+    }
+    actualizarPrecio();
+</script>
+{% endblock %}
