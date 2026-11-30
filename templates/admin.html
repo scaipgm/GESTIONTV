@@ -2,46 +2,132 @@
 {% block content %}
 <div class="card shadow-sm mb-4">
     <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <a href="{{ url_for('panel_admin', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-todos {% if not filtro_estado %}active{% endif %}">Todos</a>
+            <a href="{{ url_for('panel_admin', estado='Cancelada', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-Cancelada {% if filtro_estado == 'Cancelada' %}active{% endif %}">Cancelada</a>
+            <a href="{{ url_for('panel_admin', estado='Pendiente', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-Pendiente {% if filtro_estado == 'Pendiente' %}active{% endif %}">Pendiente</a>
+            <a href="{{ url_for('panel_admin', estado='Aprobada / Instalada', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-Aprobada\ \/\ Instalada {% if filtro_estado == 'Aprobada / Instalada' %}active{% endif %}">Aprobada / Instalada</a>
+            <a href="{{ url_for('panel_admin', estado='En curso', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-En\ curso {% if filtro_estado == 'En curso' %}active{% endif %}">En curso</a>
+        </div>
+
         <form method="GET" class="row g-2 align-items-end">
-            <div class="col-md-4">
-                <label class="form-label fw-bold">Filtrar por Vendedor</label>
-                <select name="vendedor_id" class="form-select">
-                    <option value="">Todos los vendedores</option>
-                    {% for vend in vendedores %}
-                    <option value="{{ vend.id }}" {% if filtro_vendedor == vend.id|string %}selected{% endif %}>{{ vend.nombre }} (DNI: {{ vend.dni }})</option>
+            <input type="hidden" name="estado" value="{{ filtro_estado }}">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold">Vendedor que cargó</label>
+                <select name="vendedor_id" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for u in usuarios_activos %}
+                    <option value="{{ u.id }}" {% if filtro_vendedor == u.id|string %}selected{% endif %}>{{ u.nombre }} ({{ u.rol }})</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-4">
-                <label class="form-label fw-bold">Filtrar por Estado</label>
-                <select name="estado" class="form-select">
-                    <option value="">Todos los estados</option>
-                    {% for est in estados %}
-                    <option value="{{ est }}" {% if filtro_estado == est %}selected{% endif %}>{{ est }}</option>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold">Vendedor Portín</label>
+                <input type="text" name="portin" value="{{ filtro_portin }}" class="form-control form-control-sm" placeholder="Ej: Ismael Gordillo">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold">Turno</label>
+                <select name="turno" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for t in turnos %}
+                    <option value="{{ t }}" {% if filtro_turno == t %}selected{% endif %}>{{ t }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-4 d-flex gap-2">
-                <button type="submit" class="btn btn-dark w-100">Filtrar</button>
-                <a href="{{ url_for('panel_admin') }}" class="btn btn-outline-secondary">Limpiar</a>
+            <div class="col-md-2">
+                <div class="form-check mt-3">
+                    <input class="form-check-input" type="checkbox" name="solo_mias" value="1" id="soloMiasChk" {% if solo_mias == '1' %}checked{% endif %}>
+                    <label class="form-check-label small" for="soloMiasChk">Mis ventas ({{ mis_ventas_admin|length }})</label>
+                </div>
+            </div>
+            <div class="col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary w-100">Filtrar</button>
+                <a href="{{ url_for('panel_admin') }}" class="btn btn-sm btn-outline-secondary">Reset</a>
             </div>
         </form>
     </div>
 </div>
 
+<div class="accordion mb-4" id="acordeonCargaAdmin">
+    <div class="accordion-item" style="background-color: var(--bg-card); border-color: var(--border-color);">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCargaAdmin" style="background-color: var(--bg-subtle); color: var(--text-main);">
+                + Cargar Venta Directa (Panel Administrador)
+            </button>
+        </h2>
+        <div id="collapseCargaAdmin" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <form method="POST">
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-4"><input type="text" name="cliente_nombre" class="form-control form-control-sm" placeholder="Nombre y Apellido cliente" required></div>
+                        <div class="col-md-2"><input type="text" name="cliente_dni" class="form-control form-control-sm" placeholder="DNI cliente" required></div>
+                        <div class="col-md-3"><input type="text" name="telefono" class="form-control form-control-sm" placeholder="Teléfono" required></div>
+                        <div class="col-md-3"><input type="email" name="email" class="form-control form-control-sm" placeholder="Correo electrónico" required></div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-4"><input type="text" name="direccion" class="form-control form-control-sm" placeholder="Dirección / Localidad" required></div>
+                        <div class="col-md-5"><input type="text" name="vendedor_portin" class="form-control form-control-sm" placeholder="Vendedor Portín (Ej: Ismael Gordillo)" required></div>
+                        <div class="col-md-3">
+                            <select name="turno" class="form-select form-select-sm" required>
+                                {% for t in turnos %}
+                                <option value="{{ t }}">{{ t }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <select name="zona" id="zona_a" class="form-select form-select-sm" onchange="calcA()">
+                                <option value="Todo País menos Patagonia">Todo País - Patagonia</option>
+                                <option value="Patagonia">Patagonia</option>
+                                <option value="Tierra del Fuego">Tierra del Fuego</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <select name="plan" id="plan_a" class="form-select form-select-sm" onchange="calcA()">
+                                <option value="Oro HD + Disney + Amazon">Oro HD + Disney + Amazon</option>
+                                <option value="Flex 1 + Dsports + Amazon">Flex 1 + Dsports + Amazon</option>
+                                <option value="Flex 2 + Dsports + Amazon">Flex 2 + Dsports + Amazon</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <select name="metodo_pago" id="pago_a" class="form-select form-select-sm" onchange="calcA()">
+                                <option value="Tarjeta de Crédito">Crédito</option>
+                                <option value="Tarjeta de Débito">Débito</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <select name="decos_extra" id="decos_a" class="form-select form-select-sm" onchange="calcA()" title="Decos extra">
+                                <option value="0">+0 Decos</option>
+                                <option value="1">+1 Deco</option>
+                                <option value="2">+2 Decos</option>
+                                <option value="3">+3 Decos</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <small class="text-info fw-bold" id="resumen_a"></small>
+                        <button type="submit" class="btn btn-sm btn-success fw-bold">Registrar Venta Admin</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="card shadow-sm">
-    <div class="card-header bg-dark text-white">
-        <h5 class="mb-0">Control General de Operaciones ({{ ventas|length }})</h5>
+    <div class="card-header card-header-sub">
+        <h5 class="mb-0">Ventas Registradas ({{ ventas|length }})</h5>
     </div>
     <div class="table-responsive">
-        <table class="table table-bordered table-hover align-middle mb-0">
-            <thead class="table-light">
+        <table class="table table-bordered table-hover align-middle mb-0 small">
+            <thead>
                 <tr>
-                    <th># / Fecha</th>
-                    <th>Vendedor</th>
-                    <th>Cliente y Contacto</th>
-                    <th>Plan, Zona y Pago</th>
-                    <th style="min-width: 300px;">Gestión de Estado y Motivo</th>
+                    <th>ID / Fecha</th>
+                    <th>Vendedor / Portín / Turno</th>
+                    <th>Cliente</th>
+                    <th>Plan, Zona, Pago y Decos</th>
+                    <th style="min-width: 280px;">Estado y Motivo</th>
                 </tr>
             </thead>
             <tbody>
@@ -49,44 +135,58 @@
                 <tr>
                     <td>
                         <strong>#{{ v.id }}</strong><br>
-                        <small>{{ v.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</small>
+                        <span class="text-muted-custom">{{ v.fecha_creacion.strftime('%d/%m %H:%M') }}</span>
                     </td>
                     <td>
-                        <span class="fw-bold text-primary">{{ v.vendedor.nombre }}</span><br>
-                        <small class="text-muted">DNI: {{ v.vendedor.dni }}</small>
+                        <div><strong>Carga:</strong> {{ v.vendedor.nombre }}</div>
+                        <div><strong>Portín:</strong> <span class="text-info">{{ v.vendedor_portin_nombre }}</span></div>
+                        <div><strong>Turno:</strong> {{ v.turno }}</div>
                     </td>
                     <td>
-                        <strong>{{ v.cliente_nombre }}</strong> (DNI: {{ v.cliente_dni }})<br>
-                        <small>Tel: {{ v.telefono }} | {{ v.email }}</small><br>
-                        <small class="text-muted">Dir: {{ v.direccion }}</small>
+                        <strong>{{ v.cliente_nombre }}</strong> ({{ v.cliente_dni }})<br>
+                        <span>{{ v.telefono }} · {{ v.email }}</span><br>
+                        <span class="text-muted-custom">{{ v.direccion }}</span>
                     </td>
                     <td>
-                        <strong>{{ v.plan }}</strong> ({{ v.zona }})<br>
-                        <span class="badge bg-info text-dark">{{ v.metodo_pago }}</span>
-                        <span class="badge bg-secondary">+{{ v.decos_extra }} Decos</span><br>
-                        <small class="text-success fw-bold">{{ v.monto_promo }}</small>
+                        <strong>{{ v.plan }}</strong> · {{ v.zona }}<br>
+                        <span class="badge bg-secondary">{{ v.metodo_pago }}</span>
+                        <span class="badge badge-estado estado-{{ v.estado }}">{{ v.estado }}</span><br>
+                        <span class="text-info">{{ v.monto_promo }}</span><br>
+                        <span class="text-muted-custom">{{ v.costo_decos_detalle }}</span>
                     </td>
                     <td>
                         <form action="{{ url_for('actualizar_venta', venta_id=v.id) }}" method="POST">
-                            <div class="mb-2">
-                                <select name="estado" class="form-select form-select-sm fw-bold">
-                                    {% for est in estados %}
-                                    <option value="{{ est }}" {% if v.estado == est %}selected{% endif %}>{{ est }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div class="mb-2">
-                                <textarea name="motivo" rows="2" class="form-control form-control-sm" placeholder="Motivo de aprobación, cancelación o seguimiento..." required>{{ v.motivo }}</textarea>
-                            </div>
-                            <button type="submit" class="btn btn-primary btn-sm w-100">Guardar Cambio</button>
+                            <select name="estado" class="form-select form-select-sm mb-2">
+                                {% for est in estados %}
+                                <option value="{{ est }}" {% if v.estado == est %}selected{% endif %}>{{ est }}</option>
+                                {% endfor %}
+                            </select>
+                            <textarea name="motivo" rows="2" class="form-control form-control-sm mb-2" placeholder="Motivo / observación..." required>{{ v.motivo }}</textarea>
+                            <button type="submit" class="btn btn-sm btn-primary w-100">Guardar</button>
                         </form>
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="5" class="text-center py-4 text-muted">No hay ventas cargadas con esos filtros.</td></tr>
+                <tr><td colspan="5" class="text-center py-4 text-muted-custom">No hay ventas para este filtro.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+
+<script>
+    const TARIF_A = {{ tarifario | tojson }};
+    const DECOS_A = {{ costo_decos | tojson }};
+    function calcA() {
+        const z = document.getElementById('zona_a').value;
+        const p = document.getElementById('plan_a').value;
+        const m = document.getElementById('pago_a').value;
+        const d = parseInt(document.getElementById('decos_a').value || '0', 10);
+        const t = TARIF_A[z][p][m];
+        const reg = DECOS_A[z][m];
+        let extraTxt = d === 0 ? '0 decos extra' : `${d} deco(s) extra (${reg.mensual})`;
+        document.getElementById('resumen_a').innerText = `${t.precio} (${t.detalle}) · ${extraTxt}`;
+    }
+    calcA();
+</script>
 {% endblock %}
