@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <form method="GET" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Filtrar por Vendedor</label>
+                <select name="vendedor_id" class="form-select">
+                    <option value="">Todos los vendedores</option>
+                    {% for vend in vendedores %}
+                    <option value="{{ vend.id }}" {% if filtro_vendedor == vend.id|string %}selected{% endif %}>{{ vend.nombre }} (DNI: {{ vend.dni }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Filtrar por Estado</label>
+                <select name="estado" class="form-select">
+                    <option value="">Todos los estados</option>
+                    {% for est in estados %}
+                    <option value="{{ est }}" {% if filtro_estado == est %}selected{% endif %}>{{ est }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button type="submit" class="btn btn-dark w-100">Filtrar</button>
+                <a href="{{ url_for('panel_admin') }}" class="btn btn-outline-secondary">Limpiar</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-dark text-white">
+        <h5 class="mb-0">Control General de Operaciones ({{ ventas|length }})</h5>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-bordered table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th># / Fecha</th>
+                    <th>Vendedor</th>
+                    <th>Cliente y Contacto</th>
+                    <th>Plan, Zona y Pago</th>
+                    <th style="min-width: 300px;">Gestión de Estado y Motivo</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for v in ventas %}
+                <tr>
+                    <td>
+                        <strong>#{{ v.id }}</strong><br>
+                        <small>{{ v.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</small>
+                    </td>
+                    <td>
+                        <span class="fw-bold text-primary">{{ v.vendedor.nombre }}</span><br>
+                        <small class="text-muted">DNI: {{ v.vendedor.dni }}</small>
+                    </td>
+                    <td>
+                        <strong>{{ v.cliente_nombre }}</strong> (DNI: {{ v.cliente_dni }})<br>
+                        <small>Tel: {{ v.telefono }} | {{ v.email }}</small><br>
+                        <small class="text-muted">Dir: {{ v.direccion }}</small>
+                    </td>
+                    <td>
+                        <strong>{{ v.plan }}</strong> ({{ v.zona }})<br>
+                        <span class="badge bg-info text-dark">{{ v.metodo_pago }}</span>
+                        <span class="badge bg-secondary">+{{ v.decos_extra }} Decos</span><br>
+                        <small class="text-success fw-bold">{{ v.monto_promo }}</small>
+                    </td>
+                    <td>
+                        <form action="{{ url_for('actualizar_venta', venta_id=v.id) }}" method="POST">
+                            <div class="mb-2">
+                                <select name="estado" class="form-select form-select-sm fw-bold">
+                                    {% for est in estados %}
+                                    <option value="{{ est }}" {% if v.estado == est %}selected{% endif %}>{{ est }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <textarea name="motivo" rows="2" class="form-control form-control-sm" placeholder="Motivo de aprobación, cancelación o seguimiento..." required>{{ v.motivo }}</textarea>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm w-100">Guardar Cambio</button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center py-4 text-muted">No hay ventas cargadas con esos filtros.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
