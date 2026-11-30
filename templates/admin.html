@@ -3,16 +3,16 @@
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <div class="d-flex flex-wrap gap-2 mb-3">
-            <a href="{{ url_for('panel_admin', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-todos {% if not filtro_estado %}active{% endif %}">Todos</a>
-            <a href="{{ url_for('panel_admin', estado='Cancelada', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-Cancelada {% if filtro_estado == 'Cancelada' %}active{% endif %}">Cancelada</a>
-            <a href="{{ url_for('panel_admin', estado='Pendiente', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-Pendiente {% if filtro_estado == 'Pendiente' %}active{% endif %}">Pendiente</a>
-            <a href="{{ url_for('panel_admin', estado='Aprobada / Instalada', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-Aprobada\ \/\ Instalada {% if filtro_estado == 'Aprobada / Instalada' %}active{% endif %}">Aprobada / Instalada</a>
-            <a href="{{ url_for('panel_admin', estado='En curso', vendedor_id=filtro_vendedor, portin=filtro_portin, turno=filtro_turno) }}" class="filtro-chip chip-En\ curso {% if filtro_estado == 'En curso' %}active{% endif %}">En curso</a>
+            <a href="{{ url_for('panel_admin', vendedor_id=filtro_vendedor, portin=filtro_portin) }}" class="filtro-chip chip-todos {% if not filtro_estado %}active{% endif %}">Todos</a>
+            <a href="{{ url_for('panel_admin', estado='Cancelada', vendedor_id=filtro_vendedor, portin=filtro_portin) }}" class="filtro-chip chip-Cancelada {% if filtro_estado == 'Cancelada' %}active{% endif %}">Cancelada</a>
+            <a href="{{ url_for('panel_admin', estado='Pendiente', vendedor_id=filtro_vendedor, portin=filtro_portin) }}" class="filtro-chip chip-Pendiente {% if filtro_estado == 'Pendiente' %}active{% endif %}">Pendiente</a>
+            <a href="{{ url_for('panel_admin', estado='Aprobada / Instalada', vendedor_id=filtro_vendedor, portin=filtro_portin) }}" class="filtro-chip chip-Aprobada\ \/\ Instalada {% if filtro_estado == 'Aprobada / Instalada' %}active{% endif %}">Aprobada / Instalada</a>
+            <a href="{{ url_for('panel_admin', estado='En curso', vendedor_id=filtro_vendedor, portin=filtro_portin) }}" class="filtro-chip chip-En\ curso {% if filtro_estado == 'En curso' %}active{% endif %}">En curso</a>
         </div>
 
         <form method="GET" class="row g-2 align-items-end">
             <input type="hidden" name="estado" value="{{ filtro_estado }}">
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <label class="form-label small fw-bold">Vendedor que cargó</label>
                 <select name="vendedor_id" class="form-select form-select-sm">
                     <option value="">Todos</option>
@@ -21,18 +21,9 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <label class="form-label small fw-bold">Vendedor Portín</label>
                 <input type="text" name="portin" value="{{ filtro_portin }}" class="form-control form-control-sm" placeholder="Ej: Ismael Gordillo">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-bold">Turno</label>
-                <select name="turno" class="form-select form-select-sm">
-                    <option value="">Todos</option>
-                    {% for t in turnos %}
-                    <option value="{{ t }}" {% if filtro_turno == t %}selected{% endif %}>{{ t }}</option>
-                    {% endfor %}
-                </select>
             </div>
             <div class="col-md-2">
                 <div class="form-check mt-3">
@@ -49,7 +40,7 @@
 </div>
 
 <div class="accordion mb-4" id="acordeonCargaAdmin">
-    <div class="accordion-item" style="background-color: var(--bg-card); border-color: var(--border-color);">
+    <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCargaAdmin" style="background-color: var(--bg-subtle); color: var(--text-main);">
                 + Cargar Venta Directa (Panel Administrador)
@@ -65,15 +56,8 @@
                         <div class="col-md-3"><input type="email" name="email" class="form-control form-control-sm" placeholder="Correo electrónico" required></div>
                     </div>
                     <div class="row g-2 mb-2">
-                        <div class="col-md-4"><input type="text" name="direccion" class="form-control form-control-sm" placeholder="Dirección / Localidad" required></div>
-                        <div class="col-md-5"><input type="text" name="vendedor_portin" class="form-control form-control-sm" placeholder="Vendedor Portín (Ej: Ismael Gordillo)" required></div>
-                        <div class="col-md-3">
-                            <select name="turno" class="form-select form-select-sm" required>
-                                {% for t in turnos %}
-                                <option value="{{ t }}">{{ t }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
+                        <div class="col-md-6"><input type="text" name="direccion" class="form-control form-control-sm" placeholder="Dirección / Localidad" required></div>
+                        <div class="col-md-6"><input type="text" name="vendedor_portin" class="form-control form-control-sm" placeholder="Vendedor Portín (Opcional — Ej: Ismael Gordillo)"></div>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-md-3">
@@ -124,7 +108,7 @@
             <thead>
                 <tr>
                     <th>ID / Fecha</th>
-                    <th>Vendedor / Portín / Turno</th>
+                    <th>Vendedor / Portín</th>
                     <th>Cliente</th>
                     <th>Plan, Zona, Pago y Decos</th>
                     <th style="min-width: 280px;">Estado y Motivo</th>
@@ -139,8 +123,7 @@
                     </td>
                     <td>
                         <div><strong>Carga:</strong> {{ v.vendedor.nombre }}</div>
-                        <div><strong>Portín:</strong> <span class="text-info">{{ v.vendedor_portin_nombre }}</span></div>
-                        <div><strong>Turno:</strong> {{ v.turno }}</div>
+                        <div><strong>Portín:</strong> <span class="text-info">{{ v.vendedor_portin_nombre if v.vendedor_portin_nombre else 'Sin asignar' }}</span></div>
                     </td>
                     <td>
                         <strong>{{ v.cliente_nombre }}</strong> ({{ v.cliente_dni }})<br>
