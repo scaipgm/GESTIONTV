@@ -86,7 +86,6 @@ COSTO_DECO_EXTRA = {
 }
 
 ESTADOS_VENTA = ["Pendiente", "En curso", "Aprobada / Instalada", "Cancelada"]
-TURNOS_VENTA = ["Mañana", "Tarde", "Terreno"]
 
 
 def calcular_detalle_decos(zona, metodo_pago, decos_extra):
@@ -146,7 +145,6 @@ class Venta(db.Model):
     vendedor_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
     portin_usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
     vendedor_portin_nombre = db.Column(db.String(120), nullable=False, default='')
-    turno = db.Column(db.String(20), nullable=False, default='Mañana')
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
     fecha_actualizacion = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -180,7 +178,6 @@ def asegurar_columnas_ventas():
         sentencias = [
             "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS portin_usuario_id INTEGER REFERENCES usuarios(id)",
             "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS vendedor_portin_nombre VARCHAR(120) NOT NULL DEFAULT ''",
-            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS turno VARCHAR(20) NOT NULL DEFAULT 'Mañana'",
             "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS decos_extra INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS costo_decos_detalle VARCHAR(220) NOT NULL DEFAULT ''"
         ]
@@ -209,12 +206,9 @@ def crear_venta_desde_form(form_data, usuario_id):
     plan = form_data.get('plan')
     metodo_pago = form_data.get('metodo_pago')
     decos_extra = int(form_data.get('decos_extra', 0))
-    turno = form_data.get('turno', 'Mañana')
-    if turno not in TURNOS_VENTA:
-        turno = 'Mañana'
 
     nombre_portin = " ".join((form_data.get('vendedor_portin', '') or '').strip().split())
-    usuario_portin = obtener_o_crear_portin(nombre_portin)
+    usuario_portin = obtener_o_crear_portin(nombre_portin) if nombre_portin else None
     nombre_final_portin = usuario_portin.nombre if usuario_portin else nombre_portin
 
     info_tarifa = TARIFARIO.get(zona, {}).get(plan, {}).get(metodo_pago, {})
@@ -225,7 +219,6 @@ def crear_venta_desde_form(form_data, usuario_id):
         vendedor_id=usuario_id,
         portin_usuario_id=usuario_portin.id if usuario_portin else None,
         vendedor_portin_nombre=nombre_final_portin,
-        turno=turno,
         cliente_nombre=form_data.get('cliente_nombre', '').strip(),
         cliente_dni=form_data.get('cliente_dni', '').strip(),
         telefono=form_data.get('telefono', '').strip(),
@@ -286,9 +279,12 @@ def panel_vendedor():
 
     mis_ventas = Venta.query.filter_by(vendedor_id=current_user.id).order_by(Venta.fecha_creacion.desc()).all()
     ventas_comision = Venta.query.filter(
-        db.or_(
-            Venta.portin_usuario_id == current_user.id,
-            db.func.lower(Venta.vendedor_portin_nombre) == current_user.nombre.lower()
+        db.and_(
+            Venta.vendedor_portin_nombre != '',
+            db.or_(
+                Venta.portin_usuario_id == current_user.id,
+                db.func.lower(Venta.vendedor_portin_nombre) == current_user.nombre.lower()
+            )
         )
     ).order_by(Venta.fecha_creacion.desc()).all()
 
@@ -296,7 +292,6 @@ def panel_vendedor():
         'vendedor.html',
         ventas=mis_ventas,
         ventas_comision=ventas_comision,
-        turnos=TURNOS_VENTA,
         tarifario=TARIFARIO,
         costo_decos=COSTO_DECO_EXTRA
     )
@@ -318,7 +313,6 @@ def panel_admin():
     filtro_estado = request.args.get('estado', '')
     filtro_vendedor = request.args.get('vendedor_id', '')
     filtro_portin = request.args.get('portin', '').strip()
-    filtro_turno = request.args.get('turno', '')
     solo_mias = request.args.get('solo_mias', '')
 
     query = Venta.query
@@ -329,8 +323,6 @@ def panel_admin():
 
     if filtro_portin:
         query = query.filter(Venta.vendedor_portin_nombre.ilike(f"%{filtro_portin}%"))
-    if filtro_turno:
-        query = query.filter_by(turno=filtro_turno)
     if filtro_estado:
         query = query.filter_by(estado=filtro_estado)
 
@@ -344,11 +336,9 @@ def panel_admin():
         mis_ventas_admin=mis_ventas_admin,
         usuarios_activos=usuarios_activos,
         estados=ESTADOS_VENTA,
-        turnos=TURNOS_VENTA,
         filtro_estado=filtro_estado,
         filtro_vendedor=filtro_vendedor,
         filtro_portin=filtro_portin,
-        filtro_turno=filtro_turno,
         solo_mias=solo_mias,
         tarifario=TARIFARIO,
         costo_decos=COSTO_DECO_EXTRA
