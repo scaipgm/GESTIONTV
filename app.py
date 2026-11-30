@@ -1,495 +1,401 @@
 import os
 import re
-from functools import wraps
-from decimal import Decimal
-from flask import Flask, render_template_string, request, redirect, url_for, session, flash
+import secrets
+from datetime import datetime
+from flask import Flask, render_template, request, redirect, url_for, flash
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
-import mysql.connector
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "clave-secreta-cambiar")
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'clave-secreta-directv-2026-cambiar')
 
-DB_CONFIG = {
-    "host": os.environ.get("DB_HOST", "localhost"),
-    "user": os.environ.get("DB_USER", "root"),
-    "password": os.environ.get("DB_PASSWORD", ""),
-    "database": os.environ.get("DB_NAME", "gestion_ventas_db"),
+database_url = os.environ.get('DATABASE_URL', 'sqlite:///directv_ventas.db')
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+elif database_url.startswith("postgresql://"):
+    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+app.config['SQLALCHEMY_DATABASE_URI'] = database_url
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
+login_manager = LoginManager(app)
+login_manager.login_view = 'login'
+
+# Matriz Tarifaria Oficial Noviembre 2026 (Sin SuperLite ni Oro Plus HD+)
+TARIFARIO = {
+    "Todo País menos Patagonia": {
+        "Oro HD + Disney + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$34.900", "detalle": "70% dto x 12m (Reg. $128.750) | UFF Deco: $0 (2x1)"},
+            "Tarjeta de Débito": {"precio": "$55.900", "detalle": "55% dto x 12m (Reg. $128.750) | UFF Deco: $16.500"}
+        },
+        "Flex 1 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$44.900", "detalle": "24% dto x 8m (Reg. $59.110) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$49.900", "detalle": "15% dto x 6m (Reg. $59.110) | UFF Deco: $16.500"}
+        },
+        "Flex 2 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$55.900", "detalle": "30% dto x 8m (Reg. $82.960) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$62.900", "detalle": "24% dto x 6m (Reg. $82.960) | UFF Deco: $16.500"}
+        }
+    },
+    "Patagonia": {
+        "Oro HD + Disney + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$40.624", "detalle": "70% dto x 12m (Reg. $149.865) | UFF Deco: $0 (2x1)"},
+            "Tarjeta de Débito": {"precio": "$65.068", "detalle": "55% dto x 12m (Reg. $149.865) | UFF Deco: $16.500"}
+        },
+        "Flex 1 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$51.370", "detalle": "24% dto x 8m (Reg. $67.628) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$57.091", "detalle": "15% dto x 6m (Reg. $67.628) | UFF Deco: $16.500"}
+        },
+        "Flex 2 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$63.868", "detalle": "30% dto x 8m (Reg. $94.785) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$71.866", "detalle": "24% dto x 6m (Reg. $94.785) | UFF Deco: $16.500"}
+        }
+    },
+    "Tierra del Fuego": {
+        "Oro HD + Disney + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$33.573", "detalle": "70% dto x 12m (Reg. $123.855) | UFF Deco: $0 (2x1)"},
+            "Tarjeta de Débito": {"precio": "$53.775", "detalle": "55% dto x 12m (Reg. $123.855) | UFF Deco: $16.500"}
+        },
+        "Flex 1 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$42.455", "detalle": "24% dto x 8m (Reg. $55.891) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$47.182", "detalle": "15% dto x 6m (Reg. $55.891) | UFF Deco: $16.500"}
+        },
+        "Flex 2 + Dsports + Amazon": {
+            "Tarjeta de Crédito": {"precio": "$52.783", "detalle": "30% dto x 8m (Reg. $78.335) | UFF Deco: $0"},
+            "Tarjeta de Débito": {"precio": "$59.393", "detalle": "24% dto x 6m (Reg. $78.335) | UFF Deco: $16.500"}
+        }
+    }
 }
 
-TURNOS_VALIDOS = ("mañana", "tarde", "terreno")
-ESTADOS_VALIDOS = ("En gestión", "Verificando", "Aprobada", "Instalada / Cerrada", "Caída")
+COSTO_DECO_EXTRA = {
+    "Todo País menos Patagonia": {
+        "Tarjeta de Crédito": {"extra_1": "$0 (2x1)", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$12.720/mes c/u"},
+        "Tarjeta de Débito": {"extra_1": "$16.500", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$12.720/mes c/u"}
+    },
+    "Patagonia": {
+        "Tarjeta de Crédito": {"extra_1": "$0 (Bonif 100% x12m)", "extra_2": "$16.500", "extra_3": "$16.500", "mensual": "$13.850/mes (Go Box $12.720)"},
+        "Tarjeta de Débito": {"extra_1": "$16.500", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$13.850/mes (Go Box $12.720)"}
+    },
+    "Tierra del Fuego": {
+        "Tarjeta de Crédito": {"extra_1": "$0", "extra_2": "$13.636", "extra_3": "$13.636", "mensual": "$11.446/mes (Go Box $10.512)"},
+        "Tarjeta de Débito": {"extra_1": "$13.636", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$11.446/mes (Go Box $10.512)"}
+    }
+}
+
+ESTADOS_VENTA = ["Pendiente", "En curso", "Aprobada / Instalada", "Cancelada"]
+TURNOS_VENTA = ["Mañana", "Tarde", "Terreno"]
 
 
-def get_db():
-    return mysql.connector.connect(**DB_CONFIG)
+def calcular_detalle_decos(zona, metodo_pago, decos_extra):
+    decos_extra = max(0, min(3, int(decos_extra or 0)))
+    if decos_extra == 0:
+        return "0 decos extra (solo principal) | Costo extra: $0"
+    regla = COSTO_DECO_EXTRA.get(zona, {}).get(metodo_pago, {})
+    mensual = regla.get("mensual", "")
+    detalle_tramos = []
+    for i in range(1, decos_extra + 1):
+        val = regla.get(f"extra_{i}", "Consultar")
+        detalle_tramos.append(f"Deco +{i}: {val}")
+    return f"{decos_extra} deco(s) extra ({', '.join(detalle_tramos)}) | Abono deco: {mensual}"
 
 
-def slug_username(nombre_completo: str) -> str:
-    limpio = re.sub(r"[^a-zA-Z0-9\s]", "", nombre_completo).strip().lower()
-    partes = limpio.split()
-    return ".".join(partes) if partes else "vendedor"
+def generar_dni_sintetico(nombre_completo):
+    base = re.sub(r'[^A-Za-z0-9]', '', nombre_completo.lower())[:10] or "portin"
+    sufijo = secrets.token_hex(2)
+    return f"P-{base}-{sufijo}"
 
 
-def asegurar_cuenta_portin(cursor, nombre_portin: str) -> int:
-    """
-    Busca al vendedor portin por nombre completo.
-    Si no existe, crea su cuenta con rol 'vendedor' y es_portin=1.
-    Retorna su id de usuario.
-    """
-    nombre_limpio = " ".join(nombre_portin.strip().split())
-    cursor.execute(
-        "SELECT id, es_portin FROM usuarios WHERE LOWER(nombre_completo) = LOWER(%s)",
-        (nombre_limpio,),
+def obtener_o_crear_portin(nombre_portin):
+    nombre_limpio = " ".join((nombre_portin or "").strip().split())
+    if not nombre_limpio:
+        return None
+
+    existente = Usuario.query.filter(db.func.lower(Usuario.nombre) == nombre_limpio.lower()).first()
+    if existente:
+        return existente
+
+    dni_inicial = generar_dni_sintetico(nombre_limpio)
+    nuevo_portin = Usuario(
+        dni=dni_inicial,
+        nombre=nombre_limpio,
+        password_hash=generate_password_hash(dni_inicial),
+        rol='vendedor',
+        activo=True
     )
-    fila = cursor.fetchone()
-    if fila:
-        usuario_id, es_portin = fila
-        if not es_portin:
-            cursor.execute("UPDATE usuarios SET es_portin = 1 WHERE id = %s", (usuario_id,))
-        return usuario_id
-
-    base_user = slug_username(nombre_limpio)
-    username = base_user
-    sufijo = 1
-    while True:
-        cursor.execute("SELECT id FROM usuarios WHERE username = %s", (username,))
-        if not cursor.fetchone():
-            break
-        sufijo += 1
-        username = f"{base_user}{sufijo}"
-
-    clave_temporal = generate_password_hash("Movistar123!")
-    cursor.execute(
-        """
-        INSERT INTO usuarios (nombre_completo, username, password_hash, rol, es_portin)
-        VALUES (%s, %s, %s, 'vendedor', 1)
-        """,
-        (nombre_limpio, username, clave_temporal),
-    )
-    return cursor.lastrowid
+    db.session.add(nuevo_portin)
+    db.session.flush()
+    return nuevo_portin
 
 
-def login_requerido(f):
-    @wraps(f)
-    def decorada(*args, **kwargs):
-        if "user_id" not in session:
-            return redirect(url_for("login"))
-        return f(*args, **kwargs)
-    return decorada
+class Usuario(UserMixin, db.Model):
+    __tablename__ = 'usuarios'
+    id = db.Column(db.Integer, primary_key=True)
+    dni = db.Column(db.String(30), unique=True, nullable=False)
+    nombre = db.Column(db.String(100), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    rol = db.Column(db.String(20), nullable=False, default='vendedor')
+    activo = db.Column(db.Boolean, default=True)
 
 
-def admin_requerido(f):
-    @wraps(f)
-    def decorada(*args, **kwargs):
-        if session.get("rol") != "administrador":
-            flash("Acceso restringido a administradores.", "error")
-            return redirect(url_for("dato_comision"))
-        return f(*args, **kwargs)
-    return decorada
+class Venta(db.Model):
+    __tablename__ = 'ventas'
+    id = db.Column(db.Integer, primary_key=True)
+    vendedor_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
+    portin_usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    vendedor_portin_nombre = db.Column(db.String(120), nullable=False, default='')
+    turno = db.Column(db.String(20), nullable=False, default='Mañana')
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now)
+    fecha_actualizacion = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
+
+    cliente_nombre = db.Column(db.String(120), nullable=False)
+    cliente_dni = db.Column(db.String(20), nullable=False)
+    telefono = db.Column(db.String(40), nullable=False)
+    email = db.Column(db.String(120), nullable=False)
+    direccion = db.Column(db.String(200), nullable=True)
+
+    zona = db.Column(db.String(50), nullable=False)
+    plan = db.Column(db.String(80), nullable=False)
+    metodo_pago = db.Column(db.String(50), nullable=False)
+    monto_promo = db.Column(db.String(180), nullable=False)
+    decos_extra = db.Column(db.Integer, default=0)
+    costo_decos_detalle = db.Column(db.String(220), default='')
+
+    estado = db.Column(db.String(40), default='Pendiente', nullable=False)
+    motivo = db.Column(db.Text, default='Aguardando revisión de administración')
+
+    vendedor = db.relationship('Usuario', foreign_keys=[vendedor_id], backref='ventas_cargadas')
+    portin_usuario = db.relationship('Usuario', foreign_keys=[portin_usuario_id], backref='ventas_comision_portin')
 
 
-LOGIN_HTML = """
-<!doctype html>
-<html lang="es">
-<head><meta charset="utf-8"><title>Login</title></head>
-<body>
-  <h2>Iniciar sesión</h2>
-  {% for cat, msg in get_flashed_messages(with_categories=true) %}
-    <p><strong>[{{ cat }}]</strong> {{ msg }}</p>
-  {% endfor %}
-  <form method="post">
-    <label>Usuario o nombre completo:</label><br>
-    <input type="text" name="identificador" required><br><br>
-    <label>Contraseña:</label><br>
-    <input type="password" name="password" required><br><br>
-    <button type="submit">Entrar</button>
-  </form>
-</body>
-</html>
-"""
-
-ADMIN_HTML = """
-<!doctype html>
-<html lang="es">
-<head><meta charset="utf-8"><title>Panel Admin - Ventas y Portin</title></head>
-<body>
-  <p>Sesión: <strong>{{ session.nombre_completo }}</strong> ({{ session.rol }}) |
-     <a href="{{ url_for('dato_comision') }}">Ver bandeja Dato Comisión</a> |
-     <a href="{{ url_for('logout') }}">Salir</a></p>
-  {% for cat, msg in get_flashed_messages(with_categories=true) %}
-    <p><strong>[{{ cat }}]</strong> {{ msg }}</p>
-  {% endfor %}
-
-  <h3>Cargar nueva venta</h3>
-  <form method="post" action="{{ url_for('crear_venta') }}">
-    <label>Ítem / Plan / Producto:</label>
-    <input type="text" name="item_o_plan" required><br><br>
-
-    <label>Vendedor real (quien ejecuta/cierra):</label>
-    <input type="text" name="vendedor_real_nombre" placeholder="Ej: Juan Pérez" required><br><br>
-
-    <label>Vendedor portin (nombre completo - filtro y comisión):</label>
-    <input type="text" name="vendedor_portin_nombre" value="Ismael Gordillo" required><br><br>
-
-    <label>Turno:</label>
-    <select name="turno">
-      <option value="mañana">mañana</option>
-      <option value="tarde">tarde</option>
-      <option value="terreno">terreno</option>
-    </select><br><br>
-
-    <label>Comisión portin ($):</label>
-    <input type="number" step="0.01" name="comision_portin" value="0.00" required><br><br>
-
-    <label>Estado del proceso:</label>
-    <select name="estado_proceso">
-      {% for est in estados %}
-        <option value="{{ est }}">{{ est }}</option>
-      {% endfor %}
-    </select><br><br>
-
-    <button type="submit">Guardar venta</button>
-  </form>
-
-  <hr>
-  <h3>Filtrar ventas</h3>
-  <form method="get">
-    <input type="text" name="filtro_portin" value="{{ filtro_portin }}" placeholder="Filtrar por vendedor portin">
-    <select name="filtro_turno">
-      <option value="">Todos los turnos</option>
-      {% for t in turnos %}
-        <option value="{{ t }}" {% if filtro_turno == t %}selected{% endif %}>{{ t }}</option>
-      {% endfor %}
-    </select>
-    <button type="submit">Filtrar</button>
-  </form>
-
-  <table border="1" cellpadding="6" cellspacing="0">
-    <thead>
-      <tr>
-        <th>ID</th>
-        <th>Ítem</th>
-        <th>Vendedor real</th>
-        <th>Vendedor portin</th>
-        <th>Turno</th>
-        <th>Comisión portin</th>
-        <th>Estado proceso</th>
-        <th>Actualizar estado</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for v in ventas %}
-      <tr>
-        <td>{{ v.id }}</td>
-        <td>{{ v.item_o_plan }}</td>
-        <td>{{ v.vendedor_real }}</td>
-        <td>{{ v.vendedor_portin }}</td>
-        <td>{{ v.turno }}</td>
-        <td>${{ v.comision_portin }}</td>
-        <td>{{ v.estado_proceso }}</td>
-        <td>
-          <form method="post" action="{{ url_for('actualizar_estado', venta_id=v.id) }}">
-            <select name="estado_proceso">
-              {% for est in estados %}
-                <option value="{{ est }}" {% if v.estado_proceso == est %}selected{% endif %}>{{ est }}</option>
-              {% endfor %}
-            </select>
-            <button type="submit">Guardar</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</body>
-</html>
-"""
-
-COMISION_HTML = """
-<!doctype html>
-<html lang="es">
-<head><meta charset="utf-8"><title>Dato Comisión - Seguimiento</title></head>
-<body>
-  <p>Asesor: <strong>{{ session.nombre_completo }}</strong> ({{ session.rol }}) |
-     {% if session.rol == 'administrador' %}
-       <a href="{{ url_for('panel_admin') }}">Panel Admin</a> |
-     {% endif %}
-     <a href="{{ url_for('logout') }}">Salir</a></p>
-
-  <h2>Dato Comisión — Seguimiento de ventas</h2>
-
-  <form method="get">
-    {% if session.rol == 'administrador' %}
-      <label>Asesor portin:</label>
-      <input type="text" name="asesor" value="{{ asesor_objetivo }}" placeholder="Ej: Ismael Gordillo">
-    {% endif %}
-    <label>Turno:</label>
-    <select name="turno">
-      <option value="">Todos</option>
-      {% for t in turnos %}
-        <option value="{{ t }}" {% if filtro_turno == t %}selected{% endif %}>{{ t }}</option>
-      {% endfor %}
-    </select>
-    <button type="submit">Aplicar</button>
-  </form>
-  <br>
-
-  <table border="1" cellpadding="6" cellspacing="0">
-    <thead>
-      <tr>
-        <th>Venta / Ítem</th>
-        <th>Vendedor real</th>
-        <th>Turno</th>
-        <th>Estado del proceso</th>
-        <th>Comisión portin</th>
-        <th>Última actualización</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in registros %}
-      <tr>
-        <td>{{ item.item_o_plan }}</td>
-        <td>{{ item.vendedor_real }}</td>
-        <td>{{ item.turno }}</td>
-        <td><strong>{{ item.estado_proceso }}</strong></td>
-        <td>${{ item.comision_portin }}</td>
-        <td>{{ item.actualizado_en }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</body>
-</html>
-"""
+@login_manager.user_loader
+def load_user(user_id):
+    return db.session.get(Usuario, int(user_id))
 
 
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if request.method == "POST":
-        identificador = request.form["identificador"].strip()
-        password = request.form["password"]
-
-        conn = get_db()
-        cur = conn.cursor(dictionary=True)
-        cur.execute(
-            """
-            SELECT id, nombre_completo, username, password_hash, rol, activo
-            FROM usuarios
-            WHERE username = %s OR LOWER(nombre_completo) = LOWER(%s)
-            """,
-            (identificador, identificador),
+with app.app_context():
+    db.create_all()
+    if not Usuario.query.filter_by(dni='12345678').first():
+        admin_inicial = Usuario(
+            dni='12345678',
+            nombre='Administrador Principal',
+            password_hash=generate_password_hash('admin123'),
+            rol='admin',
+            activo=True
         )
-        user = cur.fetchone()
-        cur.close()
-        conn.close()
-
-        if user and user["activo"] and check_password_hash(user["password_hash"], password):
-            session["user_id"] = user["id"]
-            session["nombre_completo"] = user["nombre_completo"]
-            session["rol"] = user["rol"]
-            if user["rol"] == "administrador":
-                return redirect(url_for("panel_admin"))
-            return redirect(url_for("dato_comision"))
-
-        flash("Credenciales inválidas.", "error")
-
-    return render_template_string(LOGIN_HTML)
+        db.session.add(admin_inicial)
+        db.session.commit()
 
 
-@app.route("/logout")
+def crear_venta_desde_form(form_data, usuario_id):
+    zona = form_data.get('zona')
+    plan = form_data.get('plan')
+    metodo_pago = form_data.get('metodo_pago')
+    decos_extra = int(form_data.get('decos_extra', 0))
+    turno = form_data.get('turno', 'Mañana')
+    if turno not in TURNOS_VENTA:
+        turno = 'Mañana'
+
+    nombre_portin = " ".join((form_data.get('vendedor_portin', '') or '').strip().split())
+    usuario_portin = obtener_o_crear_portin(nombre_portin)
+    nombre_final_portin = usuario_portin.nombre if usuario_portin else nombre_portin
+
+    info_tarifa = TARIFARIO.get(zona, {}).get(plan, {}).get(metodo_pago, {})
+    monto_promo = f"{info_tarifa.get('precio', '')} — {info_tarifa.get('detalle', '')}"
+    detalle_decos = calcular_detalle_decos(zona, metodo_pago, decos_extra)
+
+    return Venta(
+        vendedor_id=usuario_id,
+        portin_usuario_id=usuario_portin.id if usuario_portin else None,
+        vendedor_portin_nombre=nombre_final_portin,
+        turno=turno,
+        cliente_nombre=form_data.get('cliente_nombre', '').strip(),
+        cliente_dni=form_data.get('cliente_dni', '').strip(),
+        telefono=form_data.get('telefono', '').strip(),
+        email=form_data.get('email', '').strip(),
+        direccion=form_data.get('direccion', '').strip(),
+        zona=zona,
+        plan=plan,
+        metodo_pago=metodo_pago,
+        monto_promo=monto_promo,
+        decos_extra=decos_extra,
+        costo_decos_detalle=detalle_decos,
+        estado='Pendiente',
+        motivo='Cargada en el sistema. Pendiente de validación.'
+    )
+
+
+@app.route('/', methods=['GET', 'POST'])
+def login():
+    if current_user.is_authenticated:
+        return redirect(url_for('panel_admin' if current_user.rol == 'admin' else 'panel_vendedor'))
+
+    if request.method == 'POST':
+        dni = request.form.get('dni', '').strip()
+        password = request.form.get('password', '')
+        user = Usuario.query.filter_by(dni=dni).first()
+
+        if user and check_password_hash(user.password_hash, password):
+            if not user.activo:
+                flash('Tu cuenta está desactivada. Contactá a administración.', 'danger')
+                return redirect(url_for('login'))
+            login_user(user)
+            return redirect(url_for('panel_admin' if user.rol == 'admin' else 'panel_vendedor'))
+        else:
+            flash('DNI o contraseña incorrectos.', 'danger')
+
+    return render_template('login.html')
+
+
+@app.route('/logout')
+@login_required
 def logout():
-    session.clear()
-    return redirect(url_for("login"))
+    logout_user()
+    return redirect(url_for('login'))
 
 
-@app.route("/")
-@login_requerido
-def inicio():
-    if session.get("rol") == "administrador":
-        return redirect(url_for("panel_admin"))
-    return redirect(url_for("dato_comision"))
+@app.route('/vendedor', methods=['GET', 'POST'])
+@login_required
+def panel_vendedor():
+    if current_user.rol != 'vendedor':
+        return redirect(url_for('panel_admin'))
+
+    if request.method == 'POST':
+        nueva_venta = crear_venta_desde_form(request.form, current_user.id)
+        db.session.add(nueva_venta)
+        db.session.commit()
+        flash('Cambio completado — Venta cargada.', 'success')
+        return redirect(url_for('panel_vendedor'))
+
+    mis_ventas = Venta.query.filter_by(vendedor_id=current_user.id).order_by(Venta.fecha_creacion.desc()).all()
+    ventas_comision = Venta.query.filter(
+        db.or_(
+            Venta.portin_usuario_id == current_user.id,
+            db.func.lower(Venta.vendedor_portin_nombre) == current_user.nombre.lower()
+        )
+    ).order_by(Venta.fecha_creacion.desc()).all()
+
+    return render_template(
+        'vendedor.html',
+        ventas=mis_ventas,
+        ventas_comision=ventas_comision,
+        turnos=TURNOS_VENTA,
+        tarifario=TARIFARIO,
+        costo_decos=COSTO_DECO_EXTRA
+    )
 
 
-@app.route("/admin", methods=["GET"])
-@login_requerido
-@admin_requerido
+@app.route('/admin', methods=['GET', 'POST'])
+@login_required
 def panel_admin():
-    filtro_portin = request.args.get("filtro_portin", "").strip()
-    filtro_turno = request.args.get("filtro_turno", "").strip()
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
 
-    sql = """
-        SELECT v.id, v.item_o_plan, v.turno, v.estado_proceso, v.comision_portin,
-               ur.nombre_completo AS vendedor_real,
-               up.nombre_completo AS vendedor_portin
-        FROM ventas v
-        JOIN usuarios ur ON v.vendedor_real_id = ur.id
-        JOIN usuarios up ON v.vendedor_portin_id = up.id
-        WHERE 1=1
-    """
-    params = []
+    if request.method == 'POST':
+        nueva_venta = crear_venta_desde_form(request.form, current_user.id)
+        db.session.add(nueva_venta)
+        db.session.commit()
+        flash('Cambio completado — Venta cargada desde administración.', 'success')
+        return redirect(url_for('panel_admin'))
+
+    filtro_estado = request.args.get('estado', '')
+    filtro_vendedor = request.args.get('vendedor_id', '')
+    filtro_portin = request.args.get('portin', '').strip()
+    filtro_turno = request.args.get('turno', '')
+    solo_mias = request.args.get('solo_mias', '')
+
+    query = Venta.query
+    if solo_mias == '1':
+        query = query.filter_by(vendedor_id=current_user.id)
+    elif filtro_vendedor:
+        query = query.filter_by(vendedor_id=int(filtro_vendedor))
+
     if filtro_portin:
-        sql += " AND LOWER(up.nombre_completo) LIKE LOWER(%s)"
-        params.append(f"%{filtro_portin}%")
-    if filtro_turno in TURNOS_VALIDOS:
-        sql += " AND v.turno = %s"
-        params.append(filtro_turno)
-    sql += " ORDER BY v.id DESC"
+        query = query.filter(Venta.vendedor_portin_nombre.ilike(f"%{filtro_portin}%"))
+    if filtro_turno:
+        query = query.filter_by(turno=filtro_turno)
+    if filtro_estado:
+        query = query.filter_by(estado=filtro_estado)
 
-    conn = get_db()
-    cur = conn.cursor(dictionary=True)
-    cur.execute(sql, params)
-    ventas = cur.fetchall()
-    cur.close()
-    conn.close()
+    ventas = query.order_by(Venta.fecha_creacion.desc()).all()
+    mis_ventas_admin = Venta.query.filter_by(vendedor_id=current_user.id).order_by(Venta.fecha_creacion.desc()).all()
+    usuarios_activos = Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all()
 
-    return render_template_string(
-        ADMIN_HTML,
+    return render_template(
+        'admin.html',
         ventas=ventas,
-        turnos=TURNOS_VALIDOS,
-        estados=ESTADOS_VALIDOS,
+        mis_ventas_admin=mis_ventas_admin,
+        usuarios_activos=usuarios_activos,
+        estados=ESTADOS_VENTA,
+        turnos=TURNOS_VENTA,
+        filtro_estado=filtro_estado,
+        filtro_vendedor=filtro_vendedor,
         filtro_portin=filtro_portin,
         filtro_turno=filtro_turno,
+        solo_mias=solo_mias,
+        tarifario=TARIFARIO,
+        costo_decos=COSTO_DECO_EXTRA
     )
 
 
-@app.route("/ventas/crear", methods=["POST"])
-@login_requerido
-@admin_requerido
-def crear_venta():
-    item_o_plan = request.form["item_o_plan"].strip()
-    vendedor_real_nombre = " ".join(request.form["vendedor_real_nombre"].strip().split())
-    vendedor_portin_nombre = " ".join(request.form["vendedor_portin_nombre"].strip().split())
-    turno = request.form["turno"].strip()
-    estado_proceso = request.form["estado_proceso"].strip()
-    comision_portin = Decimal(request.form.get("comision_portin", "0.00") or "0.00")
+@app.route('/admin/venta/<int:venta_id>/actualizar', methods=['POST'])
+@login_required
+def actualizar_venta(venta_id):
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
 
-    if turno not in TURNOS_VALIDOS:
-        turno = "mañana"
-    if estado_proceso not in ESTADOS_VALIDOS:
-        estado_proceso = "En gestión"
-
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        # Asegura o crea cuenta de vendedor para el vendedor real si no existe
-        cur.execute(
-            "SELECT id FROM usuarios WHERE LOWER(nombre_completo) = LOWER(%s)",
-            (vendedor_real_nombre,),
-        )
-        fila_real = cur.fetchone()
-        if fila_real:
-            vendedor_real_id = fila_real[0]
-        else:
-            user_real = slug_username(vendedor_real_nombre)
-            cur.execute(
-                """
-                INSERT INTO usuarios (nombre_completo, username, password_hash, rol, es_portin)
-                VALUES (%s, %s, %s, 'vendedor', 0)
-                """,
-                (vendedor_real_nombre, user_real, generate_password_hash("Movistar123!")),
-            )
-            vendedor_real_id = cur.lastrowid
-
-        # Asegura o crea cuenta vendedor + datos portin para el vendedor portin
-        vendedor_portin_id = asegurar_cuenta_portin(cur, vendedor_portin_nombre)
-
-        cur.execute(
-            """
-            INSERT INTO ventas
-                (item_o_plan, vendedor_real_id, vendedor_portin_id, turno, estado_proceso, comision_portin)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            (item_o_plan, vendedor_real_id, vendedor_portin_id, turno, estado_proceso, comision_portin),
-        )
-        conn.commit()
-        flash(
-            f"Venta registrada. Comisión portin asignada a '{vendedor_portin_nombre}' (turno: {turno}).",
-            "ok",
-        )
-    except Exception as e:
-        conn.rollback()
-        flash(f"Error al guardar la venta: {e}", "error")
-    finally:
-        cur.close()
-        conn.close()
-
-    return redirect(url_for("panel_admin"))
+    venta = db.session.get(Venta, venta_id)
+    if venta:
+        venta.estado = request.form.get('estado')
+        venta.motivo = request.form.get('motivo', '').strip()
+        db.session.commit()
+        flash(f'Cambio completado — Venta #{venta.id} en "{venta.estado}".', 'success')
+    return redirect(url_for('panel_admin'))
 
 
-@app.route("/ventas/<int:venta_id>/estado", methods=["POST"])
-@login_requerido
-@admin_requerido
-def actualizar_estado(venta_id: int):
-    nuevo_estado = request.form.get("estado_proceso", "").strip()
-    if nuevo_estado not in ESTADOS_VALIDOS:
-        flash("Estado no válido.", "error")
-        return redirect(url_for("panel_admin"))
+@app.route('/admin/usuarios', methods=['GET', 'POST'])
+@login_required
+def gestionar_usuarios():
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
 
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "UPDATE ventas SET estado_proceso = %s WHERE id = %s",
-        (nuevo_estado, venta_id),
-    )
-    conn.commit()
-    cur.close()
-    conn.close()
-    flash("Estado actualizado; el asesor portin ya lo ve reflejado.", "ok")
-    return redirect(url_for("panel_admin"))
+    if request.method == 'POST':
+        accion = request.form.get('accion')
 
+        if accion == 'crear':
+            dni = request.form.get('dni').strip()
+            if Usuario.query.filter_by(dni=dni).first():
+                flash('Ya existe un usuario con ese DNI.', 'danger')
+            else:
+                nuevo = Usuario(
+                    dni=dni,
+                    nombre=request.form.get('nombre').strip(),
+                    password_hash=generate_password_hash(request.form.get('password')),
+                    rol=request.form.get('rol'),
+                    activo=True
+                )
+                db.session.add(nuevo)
+                db.session.commit()
+                flash('Cambio completado — Usuario creado.', 'success')
 
-@app.route("/dato-comision", methods=["GET"])
-@login_requerido
-def dato_comision():
-    filtro_turno = request.args.get("turno", "").strip()
+        elif accion == 'editar':
+            user_id = int(request.form.get('user_id'))
+            usuario = db.session.get(Usuario, user_id)
+            if usuario:
+                usuario.rol = request.form.get('rol')
+                usuario.activo = (request.form.get('activo') == '1')
+                nueva_pass = request.form.get('nueva_password', '').strip()
+                if nueva_pass:
+                    usuario.password_hash = generate_password_hash(nueva_pass)
+                db.session.commit()
+                flash('Cambio completado — Usuario actualizado.', 'success')
 
-    if session.get("rol") == "administrador":
-        asesor_objetivo = request.args.get("asesor", "Ismael Gordillo").strip()
-        sql = """
-            SELECT v.item_o_plan, v.turno, v.estado_proceso, v.comision_portin, v.actualizado_en,
-                   ur.nombre_completo AS vendedor_real
-            FROM ventas v
-            JOIN usuarios ur ON v.vendedor_real_id = ur.id
-            JOIN usuarios up ON v.vendedor_portin_id = up.id
-            WHERE 1=1
-        """
-        params = []
-        if asesor_objetivo:
-            sql += " AND LOWER(up.nombre_completo) LIKE LOWER(%s)"
-            params.append(f"%{asesor_objetivo}%")
-    else:
-        # El vendedor portin solo ve sus ventas por comisión (proceso y vendedor real)
-        asesor_objetivo = session["nombre_completo"]
-        sql = """
-            SELECT v.item_o_plan, v.turno, v.estado_proceso, v.comision_portin, v.actualizado_en,
-                   ur.nombre_completo AS vendedor_real
-            FROM ventas v
-            JOIN usuarios ur ON v.vendedor_real_id = ur.id
-            WHERE v.vendedor_portin_id = %s
-        """
-        params = [session["user_id"]]
+        return redirect(url_for('gestionar_usuarios'))
 
-    if filtro_turno in TURNOS_VALIDOS:
-        sql += " AND v.turno = %s"
-        params.append(filtro_turno)
-
-    sql += " ORDER BY v.actualizado_en DESC"
-
-    conn = get_db()
-    cur = conn.cursor(dictionary=True)
-    cur.execute(sql, params)
-    registros = cur.fetchall()
-    cur.close()
-    conn.close()
-
-    return render_template_string(
-        COMISION_HTML,
-        registros=registros,
-        turnos=TURNOS_VALIDOS,
-        filtro_turno=filtro_turno,
-        asesor_objetivo=asesor_objetivo,
-    )
+    usuarios = Usuario.query.order_by(Usuario.rol, Usuario.nombre).all()
+    return render_template('usuarios.html', usuarios=usuarios)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     app.run(debug=True)
