@@ -31,19 +31,9 @@
                         <input type="text" name="direccion" class="form-control" required>
                     </div>
 
-                    <div class="row g-2 mb-2">
-                        <div class="col-7">
-                            <label class="form-label fw-bold">Vendedor Portín (Comisión)</label>
-                            <input type="text" name="vendedor_portin" class="form-control" placeholder="Ej: Ismael Gordillo" required>
-                        </div>
-                        <div class="col-5">
-                            <label class="form-label fw-bold">Turno</label>
-                            <select name="turno" class="form-select" required>
-                                {% for t in turnos %}
-                                <option value="{{ t }}">{{ t }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Vendedor Portín (Comisión — Opcional)</label>
+                        <input type="text" name="vendedor_portin" class="form-control" placeholder="Ej: Ismael Gordillo (opcional)">
                     </div>
 
                     <div class="mb-2">
@@ -107,7 +97,7 @@
                             <strong>#{{ v.id }} · {{ v.cliente_nombre }}</strong>
                             <span class="badge badge-estado estado-{{ v.estado }} ms-2">{{ v.estado }}</span>
                             <div class="small text-muted-custom mt-1">
-                                Portín: <strong>{{ v.vendedor_portin_nombre }}</strong> · Turno: <strong>{{ v.turno }}</strong> · {{ v.plan }}
+                                {% if v.vendedor_portin_nombre %}Portín: <strong>{{ v.vendedor_portin_nombre }}</strong> · {% endif %}{{ v.plan }}
                             </div>
                         </div>
                         <button class="arrow-btn" type="button" data-bs-toggle="collapse" data-bs-target="#pedido-{{ v.id }}" aria-expanded="false" aria-label="Desplegar pedido">
@@ -120,7 +110,7 @@
                             <div><strong>Fecha:</strong> {{ v.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</div>
                             <div><strong>DNI Cliente:</strong> {{ v.cliente_dni }} · <strong>Tel:</strong> {{ v.telefono }}</div>
                             <div><strong>Email:</strong> {{ v.email }} · <strong>Dir:</strong> {{ v.direccion }}</div>
-                            <div><strong>Vendedor Portín:</strong> {{ v.vendedor_portin_nombre }} · <strong>Turno:</strong> {{ v.turno }}</div>
+                            <div><strong>Vendedor Portín:</strong> {{ v.vendedor_portin_nombre if v.vendedor_portin_nombre else 'Sin asignar' }}</div>
                             <div><strong>Zona y Pago:</strong> {{ v.zona }} · {{ v.metodo_pago }}</div>
                             <div><strong>Tarifa Plan:</strong> {{ v.monto_promo }}</div>
                             <div><strong>Decos:</strong> {{ v.costo_decos_detalle }}</div>
@@ -147,7 +137,7 @@
                             <strong>#{{ vc.id }} · {{ vc.cliente_nombre }}</strong>
                             <span class="badge badge-estado estado-{{ vc.estado }} ms-2">{{ vc.estado }}</span>
                             <div class="small text-muted-custom mt-1">
-                                Vendedor real: <strong>{{ vc.vendedor.nombre }}</strong> · Turno: <strong>{{ vc.turno }}</strong> · {{ vc.plan }}
+                                Vendedor real: <strong>{{ vc.vendedor.nombre }}</strong> · {{ vc.plan }}
                             </div>
                         </div>
                         <button class="arrow-btn" type="button" data-bs-toggle="collapse" data-bs-target="#comision-{{ vc.id }}" aria-expanded="false" aria-label="Desplegar comisión">
@@ -159,7 +149,7 @@
                         <div class="p-3 rounded small" style="background-color: var(--bg-subtle); border: 1px solid var(--border-color);">
                             <div><strong>Vendedor que cargó:</strong> {{ vc.vendedor.nombre }}</div>
                             <div><strong>Vendedor Portín (Comisión):</strong> {{ vc.vendedor_portin_nombre }}</div>
-                            <div><strong>Turno:</strong> {{ vc.turno }} · <strong>Fecha:</strong> {{ vc.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</div>
+                            <div><strong>Fecha:</strong> {{ vc.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</div>
                             <div><strong>Plan y Zona:</strong> {{ vc.plan }} ({{ vc.zona }})</div>
                             <div><strong>Estado del proceso:</strong> {{ vc.estado }}</div>
                             <div class="mt-2 pt-2 border-top"><strong>Avance / Motivo:</strong> {{ vc.motivo }}</div>
