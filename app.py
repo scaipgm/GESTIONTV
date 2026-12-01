@@ -70,45 +70,32 @@ TARIFARIO = {
     }
 }
 
-COSTO_DECO_EXTRA = {
-    "Todo País menos Patagonia": {
-        "Tarjeta de Crédito": {"extra_1": "$0 (2x1)", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$12.720/mes c/u"},
-        "Tarjeta de Débito": {"extra_1": "$16.500", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$12.720/mes c/u"}
-    },
-    "Patagonia": {
-        "Tarjeta de Crédito": {"extra_1": "$0 (Bonif 100% x12m)", "extra_2": "$16.500", "extra_3": "$16.500", "mensual": "$13.850/mes (Go Box $12.720)"},
-        "Tarjeta de Débito": {"extra_1": "$16.500", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$13.850/mes (Go Box $12.720)"}
-    },
-    "Tierra del Fuego": {
-        "Tarjeta de Crédito": {"extra_1": "$0", "extra_2": "$13.636", "extra_3": "$13.636", "mensual": "$11.446/mes (Go Box $10.512)"},
-        "Tarjeta de Débito": {"extra_1": "$13.636", "extra_2": "No aplica", "extra_3": "No aplica", "mensual": "$11.446/mes (Go Box $10.512)"}
-    }
-}
-
 ESTADOS_VENTA = ["Pendiente", "En curso", "Aprobada / Instalada", "Cancelada"]
 
 
-def calcular_detalle_decos(zona, metodo_pago, decos_extra):
-    decos_extra = max(0, min(3, int(decos_extra or 0)))
-    if decos_extra == 0:
-        return "0 decos extra (solo principal) | Costo extra: $0"
-    regla = COSTO_DECO_EXTRA.get(zona, {}).get(metodo_pago, {})
-    mensual = regla.get("mensual", "")
-    detalle_tramos = []
-    for i in range(1, decos_extra + 1):
-        val = regla.get(f"extra_{i}", "Consultar")
-        detalle_tramos.append(f"Deco +{i}: {val}")
-    return f"{decos_extra} deco(s) extra ({', '.join(detalle_tramos)}) | Abono deco: {mensual}"
+def calcular_detalle_decos(metodo_pago, decos_extra):
+    decos_extra = int(decos_extra or 0)
+    if metodo_pago == "Tarjeta de Débito":
+        decos_extra = max(0, min(1, decos_extra))
+        if decos_extra == 0:
+            return "Con Débito / MP: 0 decos extra (máx. 2 decos en total, sin decos gratis)"
+        return "Con Débito / MP: +1 deco extra (máx. 2 decos en total, sin deco gratis)"
+
+    # Tarjeta de Crédito: 2x $0 (0, 1 o 2 decos extra); +1 deco adicional (3 extras) = $16.000 Go Box + $12.700/mes en boleta
+    decos_extra = max(0, min(3, decos_extra))
+    if decos_extra in (0, 1, 2):
+        return f"Con Crédito (2x $0): +{decos_extra} deco(s) extra sin costo ($0)"
+    return "Con Crédito: +3 decos extra (2x $0 + 1 extra Go Box: $16.000 instalación y $12.700/mes en boleta)"
 
 
 def generar_dni_sintetico(nombre_completo):
-    base = re.sub(r'[^A-Za-z0-9]', '', nombre_completo.lower())[:10] or "portin"
+    base = re.sub(r'[^A-Za-z0-9]', '', nombre_completo.lower())[:10] or "datero"
     sufijo = secrets.token_hex(2)
-    return f"P-{base}-{sufijo}"
+    return f"D-{base}-{sufijo}"
 
 
-def obtener_o_crear_portin(nombre_portin):
-    nombre_limpio = " ".join((nombre_portin or "").strip().split())
+def obtener_o_crear_datero(nombre_datero):
+    nombre_limpio = " ".join((nombre_datero or "").strip().split())
     if not nombre_limpio:
         return None
 
@@ -117,16 +104,16 @@ def obtener_o_crear_portin(nombre_portin):
         return existente
 
     dni_inicial = generar_dni_sintetico(nombre_limpio)
-    nuevo_portin = Usuario(
+    nuevo_datero = Usuario(
         dni=dni_inicial,
         nombre=nombre_limpio,
         password_hash=generate_password_hash(dni_inicial),
         rol='vendedor',
         activo=True
     )
-    db.session.add(nuevo_portin)
+    db.session.add(nuevo_datero)
     db.session.flush()
-    return nuevo_portin
+    return nuevo_datero
 
 
 class Usuario(UserMixin, db.Model):
@@ -143,8 +130,8 @@ class Venta(db.Model):
     __tablename__ = 'ventas'
     id = db.Column(db.Integer, primary_key=True)
     vendedor_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
-    portin_usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
-    vendedor_portin_nombre = db.Column(db.String(120), nullable=False, default='')
+    datero_usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    datero_nombre = db.Column(db.String(120), nullable=False, default='')
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
     fecha_actualizacion = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -165,7 +152,7 @@ class Venta(db.Model):
     motivo = db.Column(db.Text, default='Aguardando revisión de administración')
 
     vendedor = db.relationship('Usuario', foreign_keys=[vendedor_id], backref='ventas_cargadas')
-    portin_usuario = db.relationship('Usuario', foreign_keys=[portin_usuario_id], backref='ventas_comision_portin')
+    datero_usuario = db.relationship('Usuario', foreign_keys=[datero_usuario_id], backref='ventas_comision_datero')
 
 
 @login_manager.user_loader
@@ -173,13 +160,14 @@ def load_user(user_id):
     return db.session.get(Usuario, int(user_id))
 
 
-def asegurar_columnas_ventas():
+def asegurar_esquema_bd():
     if db.engine.dialect.name == 'postgresql':
         sentencias = [
-            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS portin_usuario_id INTEGER REFERENCES usuarios(id)",
-            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS vendedor_portin_nombre VARCHAR(120) NOT NULL DEFAULT ''",
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS datero_usuario_id INTEGER REFERENCES usuarios(id)",
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS datero_nombre VARCHAR(120) NOT NULL DEFAULT ''",
             "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS decos_extra INTEGER NOT NULL DEFAULT 0",
-            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS costo_decos_detalle VARCHAR(220) NOT NULL DEFAULT ''"
+            "ALTER TABLE ventas ADD COLUMN IF NOT EXISTS costo_decos_detalle VARCHAR(220) NOT NULL DEFAULT ''",
+            "DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='ventas' AND column_name='vendedor_portin_nombre') THEN UPDATE ventas SET datero_nombre = vendedor_portin_nombre WHERE datero_nombre = ''; END IF; END $$;"
         ]
         for sql in sentencias:
             db.session.execute(text(sql))
@@ -188,7 +176,7 @@ def asegurar_columnas_ventas():
 
 with app.app_context():
     db.create_all()
-    asegurar_columnas_ventas()
+    asegurar_esquema_bd()
     if not Usuario.query.filter_by(dni='12345678').first():
         admin_inicial = Usuario(
             dni='12345678',
@@ -207,18 +195,21 @@ def crear_venta_desde_form(form_data, usuario_id):
     metodo_pago = form_data.get('metodo_pago')
     decos_extra = int(form_data.get('decos_extra', 0))
 
-    nombre_portin = " ".join((form_data.get('vendedor_portin', '') or '').strip().split())
-    usuario_portin = obtener_o_crear_portin(nombre_portin) if nombre_portin else None
-    nombre_final_portin = usuario_portin.nombre if usuario_portin else nombre_portin
+    nombre_datero = " ".join((form_data.get('datero', '') or '').strip().split())
+    usuario_datero = obtener_o_crear_datero(nombre_datero) if nombre_datero else None
+    nombre_final_datero = usuario_datero.nombre if usuario_datero else nombre_datero
 
     info_tarifa = TARIFARIO.get(zona, {}).get(plan, {}).get(metodo_pago, {})
     monto_promo = f"{info_tarifa.get('precio', '')} — {info_tarifa.get('detalle', '')}"
-    detalle_decos = calcular_detalle_decos(zona, metodo_pago, decos_extra)
+    detalle_decos = calcular_detalle_decos(metodo_pago, decos_extra)
+
+    max_permitido = 1 if metodo_pago == "Tarjeta de Débito" else 3
+    decos_guardados = max(0, min(max_permitido, decos_extra))
 
     return Venta(
         vendedor_id=usuario_id,
-        portin_usuario_id=usuario_portin.id if usuario_portin else None,
-        vendedor_portin_nombre=nombre_final_portin,
+        datero_usuario_id=usuario_datero.id if usuario_datero else None,
+        datero_nombre=nombre_final_datero,
         cliente_nombre=form_data.get('cliente_nombre', '').strip(),
         cliente_dni=form_data.get('cliente_dni', '').strip(),
         telefono=form_data.get('telefono', '').strip(),
@@ -228,7 +219,7 @@ def crear_venta_desde_form(form_data, usuario_id):
         plan=plan,
         metodo_pago=metodo_pago,
         monto_promo=monto_promo,
-        decos_extra=decos_extra,
+        decos_extra=decos_guardados,
         costo_decos_detalle=detalle_decos,
         estado='Pendiente',
         motivo='Cargada en el sistema. Pendiente de validación.'
@@ -280,10 +271,10 @@ def panel_vendedor():
     mis_ventas = Venta.query.filter_by(vendedor_id=current_user.id).order_by(Venta.fecha_creacion.desc()).all()
     ventas_comision = Venta.query.filter(
         db.and_(
-            Venta.vendedor_portin_nombre != '',
+            Venta.datero_nombre != '',
             db.or_(
-                Venta.portin_usuario_id == current_user.id,
-                db.func.lower(Venta.vendedor_portin_nombre) == current_user.nombre.lower()
+                Venta.datero_usuario_id == current_user.id,
+                db.func.lower(Venta.datero_nombre) == current_user.nombre.lower()
             )
         )
     ).order_by(Venta.fecha_creacion.desc()).all()
@@ -292,8 +283,7 @@ def panel_vendedor():
         'vendedor.html',
         ventas=mis_ventas,
         ventas_comision=ventas_comision,
-        tarifario=TARIFARIO,
-        costo_decos=COSTO_DECO_EXTRA
+        tarifario=TARIFARIO
     )
 
 
@@ -312,7 +302,7 @@ def panel_admin():
 
     filtro_estado = request.args.get('estado', '')
     filtro_vendedor = request.args.get('vendedor_id', '')
-    filtro_portin = request.args.get('portin', '').strip()
+    filtro_datero = request.args.get('datero', '').strip()
     solo_mias = request.args.get('solo_mias', '')
 
     query = Venta.query
@@ -321,8 +311,8 @@ def panel_admin():
     elif filtro_vendedor:
         query = query.filter_by(vendedor_id=int(filtro_vendedor))
 
-    if filtro_portin:
-        query = query.filter(Venta.vendedor_portin_nombre.ilike(f"%{filtro_portin}%"))
+    if filtro_datero:
+        query = query.filter(Venta.datero_nombre.ilike(f"%{filtro_datero}%"))
     if filtro_estado:
         query = query.filter_by(estado=filtro_estado)
 
@@ -338,10 +328,9 @@ def panel_admin():
         estados=ESTADOS_VENTA,
         filtro_estado=filtro_estado,
         filtro_vendedor=filtro_vendedor,
-        filtro_portin=filtro_portin,
+        filtro_datero=filtro_datero,
         solo_mias=solo_mias,
-        tarifario=TARIFARIO,
-        costo_decos=COSTO_DECO_EXTRA
+        tarifario=TARIFARIO
     )
 
 
@@ -357,6 +346,20 @@ def actualizar_venta(venta_id):
         venta.motivo = request.form.get('motivo', '').strip()
         db.session.commit()
         flash(f'Cambio completado — Venta #{venta.id} en "{venta.estado}".', 'success')
+    return redirect(url_for('panel_admin'))
+
+
+@app.route('/admin/venta/<int:venta_id>/eliminar', methods=['POST'])
+@login_required
+def eliminar_venta(venta_id):
+    if current_user.rol != 'admin':
+        return redirect(url_for('panel_vendedor'))
+
+    venta = db.session.get(Venta, venta_id)
+    if venta:
+        db.session.delete(venta)
+        db.session.commit()
+        flash(f'Cambio completado — Venta #{venta_id} quitada del sistema.', 'success')
     return redirect(url_for('panel_admin'))
 
 
