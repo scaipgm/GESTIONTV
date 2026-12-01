@@ -32,8 +32,8 @@
                     </div>
 
                     <div class="mb-2">
-                        <label class="form-label fw-bold">Vendedor Portín (Comisión — Opcional)</label>
-                        <input type="text" name="vendedor_portin" class="form-control" placeholder="Ej: Ismael Gordillo (opcional)">
+                        <label class="form-label fw-bold">Datero (Comisión — Opcional)</label>
+                        <input type="text" name="datero" class="form-control" placeholder="Ej: Ismael Gordillo (opcional)">
                     </div>
 
                     <div class="mb-2">
@@ -57,9 +57,9 @@
                     <div class="row g-2 mb-3">
                         <div class="col-7">
                             <label class="form-label fw-bold">Medio de Pago</label>
-                            <select name="metodo_pago" id="pago_v" class="form-select" onchange="calcV()" required>
+                            <select name="metodo_pago" id="pago_v" class="form-select" onchange="sincronizarDecosV()" required>
                                 <option value="Tarjeta de Crédito">Tarjeta de Crédito</option>
-                                <option value="Tarjeta de Débito">Tarjeta de Débito</option>
+                                <option value="Tarjeta de Débito">Tarjeta de Débito (MP)</option>
                             </select>
                         </div>
                         <div class="col-5">
@@ -67,8 +67,8 @@
                             <select name="decos_extra" id="decos_v" class="form-select" onchange="calcV()">
                                 <option value="0">0 (Solo 1 deco)</option>
                                 <option value="1">+1 Deco</option>
-                                <option value="2">+2 Decos</option>
-                                <option value="3">+3 Decos</option>
+                                <option value="2" id="opt_decos_2_v">+2 Decos</option>
+                                <option value="3" id="opt_decos_3_v">+3 Decos (Go Box)</option>
                             </select>
                         </div>
                     </div>
@@ -97,7 +97,7 @@
                             <strong>#{{ v.id }} · {{ v.cliente_nombre }}</strong>
                             <span class="badge badge-estado estado-{{ v.estado }} ms-2">{{ v.estado }}</span>
                             <div class="small text-muted-custom mt-1">
-                                {% if v.vendedor_portin_nombre %}Portín: <strong>{{ v.vendedor_portin_nombre }}</strong> · {% endif %}{{ v.plan }}
+                                {% if v.datero_nombre %}Datero: <strong>{{ v.datero_nombre }}</strong> · {% endif %}{{ v.plan }}
                             </div>
                         </div>
                         <button class="arrow-btn" type="button" data-bs-toggle="collapse" data-bs-target="#pedido-{{ v.id }}" aria-expanded="false" aria-label="Desplegar pedido">
@@ -110,7 +110,7 @@
                             <div><strong>Fecha:</strong> {{ v.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</div>
                             <div><strong>DNI Cliente:</strong> {{ v.cliente_dni }} · <strong>Tel:</strong> {{ v.telefono }}</div>
                             <div><strong>Email:</strong> {{ v.email }} · <strong>Dir:</strong> {{ v.direccion }}</div>
-                            <div><strong>Vendedor Portín:</strong> {{ v.vendedor_portin_nombre if v.vendedor_portin_nombre else 'Sin asignar' }}</div>
+                            <div><strong>Datero:</strong> {{ v.datero_nombre if v.datero_nombre else 'Sin asignar' }}</div>
                             <div><strong>Zona y Pago:</strong> {{ v.zona }} · {{ v.metodo_pago }}</div>
                             <div><strong>Tarifa Plan:</strong> {{ v.monto_promo }}</div>
                             <div><strong>Decos:</strong> {{ v.costo_decos_detalle }}</div>
@@ -127,7 +127,7 @@
         <div class="card shadow-sm mt-4">
             <div class="card-header card-header-sub">
                 <h5 class="mb-0">Dato Comisión ({{ ventas_comision|length }})</h5>
-                <small class="text-muted-custom">Ventas donde figurás como Vendedor Portín — Seguimiento del proceso</small>
+                <small class="text-muted-custom">Ventas donde figurás como Datero — Seguimiento del proceso</small>
             </div>
             <div class="list-group list-group-flush">
                 {% for vc in ventas_comision %}
@@ -148,7 +148,7 @@
                     <div class="collapse mt-3" id="comision-{{ vc.id }}">
                         <div class="p-3 rounded small" style="background-color: var(--bg-subtle); border: 1px solid var(--border-color);">
                             <div><strong>Vendedor que cargó:</strong> {{ vc.vendedor.nombre }}</div>
-                            <div><strong>Vendedor Portín (Comisión):</strong> {{ vc.vendedor_portin_nombre }}</div>
+                            <div><strong>Datero (Comisión):</strong> {{ vc.datero_nombre }}</div>
                             <div><strong>Fecha:</strong> {{ vc.fecha_creacion.strftime('%d/%m/%Y %H:%M') }}</div>
                             <div><strong>Plan y Zona:</strong> {{ vc.plan }} ({{ vc.zona }})</div>
                             <div><strong>Estado del proceso:</strong> {{ vc.estado }}</div>
@@ -166,7 +166,21 @@
 
 <script>
     const TARIF = {{ tarifario | tojson }};
-    const DECOS = {{ costo_decos | tojson }};
+    function sincronizarDecosV() {
+        const m = document.getElementById('pago_v').value;
+        const dSelect = document.getElementById('decos_v');
+        const opt2 = document.getElementById('opt_decos_2_v');
+        const opt3 = document.getElementById('opt_decos_3_v');
+        if (m === 'Tarjeta de Débito') {
+            opt2.disabled = true;
+            opt3.disabled = true;
+            if (parseInt(dSelect.value, 10) > 1) dSelect.value = '1';
+        } else {
+            opt2.disabled = false;
+            opt3.disabled = false;
+        }
+        calcV();
+    }
     function calcV() {
         const z = document.getElementById('zona_v').value;
         const p = document.getElementById('plan_v').value;
@@ -174,15 +188,16 @@
         const d = parseInt(document.getElementById('decos_v').value || '0', 10);
         const t = TARIF[z][p][m];
         document.getElementById('resumen_plan_v').innerText = `Plan: ${t.precio} — ${t.detalle}`;
-        const reg = DECOS[z][m];
-        if (d === 0) {
-            document.getElementById('resumen_decos_v').innerText = `Decos extra: Ninguno ($0) · Mensual decos: ${reg.mensual}`;
+        if (m === 'Tarjeta de Débito') {
+            document.getElementById('resumen_decos_v').innerText = d === 0
+                ? 'Con Débito / MP: 0 decos extra (máx. 2 decos en total, sin decos gratis)'
+                : 'Con Débito / MP: +1 deco extra (máx. 2 decos en total, sin deco gratis)';
+        } else if (d <= 2) {
+            document.getElementById('resumen_decos_v').innerText = `Con Crédito (2x $0): +${d} deco(s) extra sin costo ($0)`;
         } else {
-            let partes = [];
-            for (let i = 1; i <= d; i++) partes.push(`Deco +${i}: ${reg['extra_' + i]}`);
-            document.getElementById('resumen_decos_v').innerText = `${partes.join(' | ')} · Abono: ${reg.mensual}`;
+            document.getElementById('resumen_decos_v').innerText = 'Con Crédito: +3 decos extra (2x $0 + 1 extra Go Box: $16.000 instalación y $12.700/mes en boleta)';
         }
     }
-    calcV();
+    sincronizarDecosV();
 </script>
 {% endblock %}
